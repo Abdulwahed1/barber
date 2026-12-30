@@ -1,0 +1,6 @@
+{
+  "name": "الصالون الملكي — حجز الدور",
+  "description": "نظام حجز دور لحظي لمحل الحلاقة بتوقيت إسطنبول وطابع ملكي كروي — هلا مدريد",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

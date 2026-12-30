@@ -1,0 +1,19 @@
+{
+  "name": "الصالون الملكي — حجز الدور",
+  "short_name": "الصالون الملكي",
+  "description": "حجز دور محل الحلاقة لحظياً بتوقيت إسطنبول",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#060E22",
+  "theme_color": "#0A1633",
+  "icons": [
+    {
+      "src": "/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

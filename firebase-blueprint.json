@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "ShopConfig": {
+      "title": "ShopConfig",
+      "description": "Public shop identity, working hours, closed days, services catalog, and Eid mode state.",
+      "type": "object",
+      "properties": {
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "barberName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "openMinutes": { "type": "integer", "description": "Opening time in minutes since 00:00 Istanbul time" },
+        "closeMinutes": { "type": "integer", "description": "Closing time in minutes since 00:00 Istanbul time" },
+        "closedWeekdays": { "type": "array", "description": "Closed weekdays 0-6 (Sunday=0)" },
+        "closedDates": { "type": "array", "description": "Specific closed dates YYYY-MM-DD" },
+        "eidMode": { "type": "boolean", "description": "Disables free scrub & wash when active" },
+        "whatsappNumber": { "type": "string", "maxLength": 25, "description": "Optional shop WhatsApp contact number" },
+        "smsVerificationEnabled": { "type": "boolean", "description": "Developer-only paid SMS phone verification toggle (default false)" },
+        "reminders": { "type": "object", "description": "Optional customer reminder settings map: enabled, afterDays (1-365), message (1-200), pushNotification, walletPass" },
+        "services": { "type": "array", "description": "Service catalog objects" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopName", "barberName", "address", "openMinutes", "closeMinutes", "closedWeekdays", "closedDates", "eidMode", "services", "updatedAt"]
+    },
+    "ShopBreaks": {
+      "title": "ShopBreaks",
+      "description": "Scheduled daily, date-specific, and sudden breaks.",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array", "description": "Bounded list of break objects (max 30)" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["items", "updatedAt"]
+    },
+    "DaySchedule": {
+      "title": "DaySchedule",
+      "description": "Public non-PII schedule slots for a single date used for real-time availability and atomic transactions.",
+      "type": "object",
+      "properties": {
+        "dateStr": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "nextQueueNumber": { "type": "integer" },
+        "lastChangedBookingId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "slots": { "type": "object", "description": "Map of bookingId -> { s, e, st, q, as }" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateStr", "nextQueueNumber", "lastChangedBookingId", "slots", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer appointment record containing PII, strictly restricted to owner UID and barber.",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "deviceId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 20 },
+        "phoneHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+        "code4": { "type": "string", "pattern": "^[0-9]{4}$", "maxLength": 4 },
+        "queueNumber": { "type": "integer" },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "hasScrub": { "type": "boolean" },
+        "durationMin": { "type": "integer" },
+        "price": { "type": "integer" },
+        "dateStr": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "startMin": { "type": "integer" },
+        "endMin": { "type": "integer" },
+        "actualStartMin": { "type": "integer" },
+        "status": { "type": "string", "enum": ["waiting", "in_progress", "completed", "cancelled", "no_show"] },
+        "isWalkIn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "customerUid", "name", "phone", "phoneHash", "code4", "queueNumber",
+        "serviceId", "serviceName", "hasScrub", "durationMin", "price",
+        "dateStr", "startMin", "endMin", "actualStartMin", "status", "isWalkIn",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PhoneLock": {
+      "title": "PhoneLock",
+      "description": "SHA-256 phone lock enforcing 1 active booking per phone, no-show counter, and timed bans.",
+      "type": "object",
+      "properties": {
+        "activeBookingId": { "type": "string", "maxLength": 128 },
+        "activeDateStr": { "type": "string", "maxLength": 10 },
+        "noShowCount": { "type": "integer" },
+        "lastUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "lastDeviceId": { "type": "string", "maxLength": 128 },
+        "blockedUntilMs": { "type": "integer" },
+        "blockedUntilStr": { "type": "string", "maxLength": 10 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["activeBookingId", "activeDateStr", "noShowCount", "lastUid", "updatedAt"]
+    },
+    "DeviceLock": {
+      "title": "DeviceLock",
+      "description": "Non-PII device/UID timed ban lock.",
+      "type": "object",
+      "properties": {
+        "blockedUntilMs": { "type": "integer" },
+        "blockedUntilStr": { "type": "string", "maxLength": 10 },
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockedUntilMs", "blockedUntilStr", "phoneHash", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Barber-only blocked users registry with name, phone, reason, no-show count, and expiry date.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 20 },
+        "phoneHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "noShowCount": { "type": "integer" },
+        "blockedUntilMs": { "type": "integer" },
+        "blockedUntilStr": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "phoneHash", "deviceId", "customerUid", "reason", "noShowCount", "blockedUntilMs", "blockedUntilStr", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/shop_config/settings": {
+      "schema": { "$ref": "#/entities/ShopConfig" },
+      "description": "Shop identity, working hours, closed days, services, and Eid mode."
+    },
+    "/shop_config/breaks": {
+      "schema": { "$ref": "#/entities/ShopBreaks" },
+      "description": "Active break periods (daily, date-specific, sudden)."
+    },
+    "/day_schedules/{dateStr}": {
+      "schema": { "$ref": "#/entities/DaySchedule" },
+      "description": "Public non-PII slot occupancy map per date."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Private customer bookings with PII."
+    },
+    "/phone_locks/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneLock" },
+      "description": "Phone hash uniqueness, no-show counter, and ban expiry."
+    },
+    "/device_locks/{lockId}": {
+      "schema": { "$ref": "#/entities/DeviceLock" },
+      "description": "Non-PII device/UID ban lock."
+    },
+    "/blocked_users/{phoneHash}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Barber-only blocked users registry."
+    }
+  }
+}

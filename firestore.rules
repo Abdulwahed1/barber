@@ -1,0 +1,446 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check doc
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // =========================================================================
+    // Global Primitives & Helpers
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateId(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidHash(h) {
+      return h is string && h.size() == 64 && h.matches('^[a-f0-9]{64}$');
+    }
+
+    function isBarber() {
+      return isSignedIn()
+        && request.auth.uid in ['lXjk1FSwpfVpMd76PemMkz0LDGT2'];
+    }
+
+    function isDeveloper() {
+      return isSignedIn()
+        && request.auth.uid == 'lXjk1FSwpfVpMd76PemMkz0LDGT2';
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+    function isValidReminders(r) {
+      return r is map
+        && r.keys().hasAll(['enabled', 'afterDays', 'message', 'pushNotification', 'walletPass'])
+        && r.keys().hasOnly(['enabled', 'afterDays', 'message', 'pushNotification', 'walletPass'])
+        && r.enabled is bool
+        && r.afterDays is int && r.afterDays >= 1 && r.afterDays <= 365
+        && r.message is string && r.message.size() >= 1 && r.message.size() <= 200
+        && r.pushNotification is bool
+        && r.walletPass is bool;
+    }
+
+    function isValidShopConfig(data) {
+      return data.keys().hasAll([
+          'shopName', 'barberName', 'address',
+          'openMinutes', 'closeMinutes', 'closedWeekdays', 'closedDates',
+          'eidMode', 'services', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shopName', 'barberName', 'address',
+          'openMinutes', 'closeMinutes', 'closedWeekdays', 'closedDates',
+          'eidMode', 'whatsappNumber', 'smsVerificationEnabled', 'reminders', 'services', 'updatedAt'
+        ])
+        && data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80
+        && data.barberName is string && data.barberName.size() >= 1 && data.barberName.size() <= 80
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 180
+        && data.openMinutes is int && data.openMinutes >= 0 && data.openMinutes < 1440
+        && data.closeMinutes is int && data.closeMinutes > data.openMinutes && data.closeMinutes <= 1440
+        && data.closedWeekdays is list && data.closedWeekdays.size() <= 7
+        && (data.closedWeekdays.size() == 0 || data.closedWeekdays[0] is int)
+        && data.closedDates is list && data.closedDates.size() <= 60
+        && (data.closedDates.size() == 0 || (data.closedDates[0] is string && data.closedDates[0].size() == 10))
+        && data.eidMode is bool
+        && (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 25))
+        && (!('smsVerificationEnabled' in data) || data.smsVerificationEnabled is bool)
+        && (!('reminders' in data) || isValidReminders(data.reminders))
+        && data.services is list && data.services.size() >= 1 && data.services.size() <= 25
+        && data.services[0] is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopBreaks(data) {
+      return data.keys().hasAll(['items', 'updatedAt'])
+        && data.keys().hasOnly(['items', 'updatedAt'])
+        && data.items is list && data.items.size() <= 30
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDaySchedule(data) {
+      return data.keys().hasAll(['dateStr', 'nextQueueNumber', 'lastChangedBookingId', 'slots', 'updatedAt'])
+        && data.keys().hasOnly(['dateStr', 'nextQueueNumber', 'lastChangedBookingId', 'slots', 'updatedAt'])
+        && isValidDateId(data.dateStr)
+        && data.nextQueueNumber is int && data.nextQueueNumber >= 1 && data.nextQueueNumber <= 10000
+        && isValidId(data.lastChangedBookingId)
+        && data.slots is map && data.slots.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'customerUid', 'name', 'phone', 'phoneHash', 'code4', 'queueNumber',
+          'serviceId', 'serviceName', 'hasScrub', 'durationMin', 'price',
+          'dateStr', 'startMin', 'endMin', 'actualStartMin', 'status', 'isWalkIn',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerUid', 'deviceId', 'name', 'phone', 'phoneHash', 'code4', 'queueNumber',
+          'serviceId', 'serviceName', 'hasScrub', 'durationMin', 'price',
+          'dateStr', 'startMin', 'endMin', 'actualStartMin', 'status', 'isWalkIn',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.customerUid)
+        && (!('deviceId' in data) || data.deviceId == '' || isValidId(data.deviceId))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 20
+        && isValidHash(data.phoneHash)
+        && data.code4 is string && data.code4.size() == 4 && data.code4.matches('^[0-9]{4}$')
+        && data.queueNumber is int && data.queueNumber >= 1 && data.queueNumber <= 10000
+        && data.serviceId is string && data.serviceId.size() >= 1 && data.serviceId.size() <= 40
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 80
+        && data.hasScrub is bool
+        && data.durationMin is int && data.durationMin >= 5 && data.durationMin <= 300
+        && data.price is int && data.price >= 0 && data.price <= 50000
+        && isValidDateId(data.dateStr)
+        && data.startMin is int && data.startMin >= 0 && data.startMin < 1440
+        && data.endMin is int && data.endMin > data.startMin && data.endMin <= 1440
+        && data.actualStartMin is int && data.actualStartMin >= -1 && data.actualStartMin < 1440
+        && data.status in ['waiting', 'in_progress', 'completed', 'cancelled', 'no_show']
+        && data.isWalkIn is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoneLock(data) {
+      return data.keys().hasAll(['activeBookingId', 'activeDateStr', 'noShowCount', 'lastUid', 'updatedAt'])
+        && data.keys().hasOnly([
+          'activeBookingId', 'activeDateStr', 'noShowCount', 'lastUid',
+          'lastDeviceId', 'blockedUntilMs', 'blockedUntilStr', 'updatedAt'
+        ])
+        && data.activeBookingId is string && data.activeBookingId.size() <= 128
+        && (data.activeBookingId == '' || isValidId(data.activeBookingId))
+        && data.activeDateStr is string && data.activeDateStr.size() <= 10
+        && (data.activeDateStr == '' || isValidDateId(data.activeDateStr))
+        && data.noShowCount is int && data.noShowCount >= 0 && data.noShowCount <= 100
+        && isValidId(data.lastUid)
+        && (!('lastDeviceId' in data) || data.lastDeviceId == '' || isValidId(data.lastDeviceId))
+        && (!('blockedUntilMs' in data) || (data.blockedUntilMs is int && data.blockedUntilMs >= 0))
+        && (!('blockedUntilStr' in data) || data.blockedUntilStr == '' || isValidDateId(data.blockedUntilStr))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceLock(data) {
+      return data.keys().hasAll(['blockedUntilMs', 'blockedUntilStr', 'phoneHash', 'updatedAt'])
+        && data.keys().hasOnly(['blockedUntilMs', 'blockedUntilStr', 'phoneHash', 'updatedAt'])
+        && data.blockedUntilMs is int && data.blockedUntilMs >= 0
+        && (data.blockedUntilStr == '' || isValidDateId(data.blockedUntilStr))
+        && (data.phoneHash == '' || isValidHash(data.phoneHash))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlockedUser(data) {
+      return data.keys().hasAll([
+          'name', 'phone', 'phoneHash', 'deviceId', 'customerUid',
+          'reason', 'noShowCount', 'blockedUntilMs', 'blockedUntilStr',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'phone', 'phoneHash', 'deviceId', 'customerUid',
+          'reason', 'noShowCount', 'blockedUntilMs', 'blockedUntilStr',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 20
+        && isValidHash(data.phoneHash)
+        && (data.deviceId == '' || isValidId(data.deviceId))
+        && (data.customerUid == '' || isValidId(data.customerUid))
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 180
+        && data.noShowCount is int && data.noShowCount >= 0 && data.noShowCount <= 100
+        && data.blockedUntilMs is int && data.blockedUntilMs > 0
+        && isValidDateId(data.blockedUntilStr)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isDeviceNotBanned(lockId) {
+      return !exists(/databases/$(database)/documents/device_locks/$(lockId))
+        || get(/databases/$(database)/documents/device_locks/$(lockId)).data.blockedUntilMs <= request.time.toMillis();
+    }
+
+    function isSmsVerificationEnabled() {
+      return exists(/databases/$(database)/documents/shop_config/settings)
+        && get(/databases/$(database)/documents/shop_config/settings).data.get('smsVerificationEnabled', false) == true;
+    }
+
+    function matchesVerifiedTurkishPhone(phone) {
+      return ('phone_number' in request.auth.token)
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number.matches('^\\+905[0-9]{9}$')
+        && phone is string
+        && phone.matches('^05[0-9]{9}$')
+        && ('+90' + phone[1:11]) == request.auth.token.phone_number;
+    }
+
+    function isValidSlotEntry(slot, bookingDoc) {
+      return slot is map
+        && slot.keys().hasAll(['s', 'e', 'st', 'q'])
+        && slot.keys().hasOnly(['s', 'e', 'st', 'q', 'as'])
+        && slot.s == bookingDoc.startMin
+        && slot.e == bookingDoc.endMin;
+    }
+
+    // =========================================================================
+    // Collections
+    // =========================================================================
+
+    // Public shop settings & breaks (NO PII)
+    match /shop_config/settings {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isBarber()
+        && isValidShopConfig(incoming())
+        && incoming().updatedAt == request.time
+        && (isDeveloper() || incoming().get('smsVerificationEnabled', false) == false);
+      allow update: if isBarber()
+        && isValidShopConfig(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isDeveloper()
+          || incoming().get('smsVerificationEnabled', false) == existing().get('smsVerificationEnabled', false)
+        );
+      allow delete: if false;
+    }
+
+    match /shop_config/breaks {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isBarber() && isValidShopBreaks(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Public daily slot occupancy map (NO PII)
+    match /day_schedules/{dateStr} {
+      allow get: if isSignedIn() && isValidDateId(dateStr);
+      allow list: if false;
+
+      allow create: if isSignedIn() && isValidDateId(dateStr) && isValidDaySchedule(incoming())
+        && incoming().dateStr == dateStr
+        && incoming().updatedAt == request.time
+        && (
+          isBarber()
+          || (
+            incoming().nextQueueNumber == 2
+            && incoming().slots.size() == 1
+            && incoming().slots.keys().hasOnly([incoming().lastChangedBookingId])
+            && incoming().slots[incoming().lastChangedBookingId].q == 1
+            && incoming().slots[incoming().lastChangedBookingId].st == 'waiting'
+            && isValidSlotEntry(
+              incoming().slots[incoming().lastChangedBookingId],
+              getAfter(/databases/$(database)/documents/bookings/$(incoming().lastChangedBookingId)).data
+            )
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastChangedBookingId)).data.customerUid == request.auth.uid
+          )
+        );
+
+      allow update: if isSignedIn() && isValidDateId(dateStr) && isValidDaySchedule(incoming())
+        && incoming().dateStr == existing().dateStr
+        && incoming().updatedAt == request.time
+        && (
+          isBarber()
+          || (
+            incoming().slots.diff(existing().slots).affectedKeys().hasOnly([incoming().lastChangedBookingId])
+            && isValidSlotEntry(
+              incoming().slots[incoming().lastChangedBookingId],
+              getAfter(/databases/$(database)/documents/bookings/$(incoming().lastChangedBookingId)).data
+            )
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastChangedBookingId)).data.customerUid == request.auth.uid
+            && (
+              // Adding new customer slot
+              (
+                !(incoming().lastChangedBookingId in existing().slots)
+                && incoming().nextQueueNumber == existing().nextQueueNumber + 1
+                && incoming().slots[incoming().lastChangedBookingId].q == existing().nextQueueNumber
+                && incoming().slots[incoming().lastChangedBookingId].st == 'waiting'
+              )
+              ||
+              // Cancelling own existing slot
+              (
+                (incoming().lastChangedBookingId in existing().slots)
+                && incoming().nextQueueNumber == existing().nextQueueNumber
+                && existing().slots[incoming().lastChangedBookingId].st == 'waiting'
+                && incoming().slots[incoming().lastChangedBookingId].st == 'cancelled'
+                && incoming().slots[incoming().lastChangedBookingId].s == existing().slots[incoming().lastChangedBookingId].s
+                && incoming().slots[incoming().lastChangedBookingId].e == existing().slots[incoming().lastChangedBookingId].e
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Private bookings (PII isolated: owner UID or barber only)
+    match /bookings/{bookingId} {
+      allow get: if isBarber() || (isSignedIn() && isValidId(bookingId) && existing().customerUid == request.auth.uid);
+      allow list: if isBarber() || (isSignedIn() && existing().customerUid == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(bookingId) && isValidBooking(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isBarber()
+          || (
+            incoming().customerUid == request.auth.uid
+            && ('deviceId' in incoming()) && isValidId(incoming().deviceId)
+            && incoming().isWalkIn == false
+            && incoming().status == 'waiting'
+            && incoming().actualStartMin == -1
+            && isDeviceNotBanned(incoming().deviceId)
+            && isDeviceNotBanned(request.auth.uid)
+            && (!isSmsVerificationEnabled() || matchesVerifiedTurkishPhone(incoming().phone))
+            && getAfter(/databases/$(database)/documents/day_schedules/$(incoming().dateStr)).data.lastChangedBookingId == bookingId
+            && getAfter(/databases/$(database)/documents/phone_locks/$(incoming().phoneHash)).data.activeBookingId == bookingId
+          )
+        );
+
+      allow update: if isSignedIn() && isValidId(bookingId) && isValidBooking(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isBarber()
+          || (
+            existing().customerUid == request.auth.uid
+            && existing().status == 'waiting'
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/day_schedules/$(existing().dateStr)).data.lastChangedBookingId == bookingId
+            && getAfter(/databases/$(database)/documents/phone_locks/$(existing().phoneHash)).data.activeBookingId == ''
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Phone locks (SHA-256 hash ID, zero PII, blocks duplicates & >=2 no-shows)
+    match /phone_locks/{phoneHash} {
+      allow get: if isBarber() || (isSignedIn() && isValidHash(phoneHash));
+      allow list: if false;
+
+      allow create: if isSignedIn() && isValidHash(phoneHash) && isValidPhoneLock(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isBarber()
+          || (
+            incoming().noShowCount == 0
+            && (!('blockedUntilMs' in incoming()) || incoming().blockedUntilMs == 0)
+            && (!('blockedUntilStr' in incoming()) || incoming().blockedUntilStr == '')
+            && incoming().lastUid == request.auth.uid
+            && incoming().activeBookingId != ''
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().activeBookingId)).data.customerUid == request.auth.uid
+          )
+        );
+
+      allow update: if isSignedIn() && isValidHash(phoneHash) && isValidPhoneLock(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isBarber()
+          || (
+            incoming().lastUid == request.auth.uid
+            && (
+              (
+                (!('blockedUntilMs' in existing()) || existing().blockedUntilMs == 0)
+                && incoming().noShowCount == existing().noShowCount
+                && incoming().noShowCount < 2
+                && (!('blockedUntilMs' in incoming()) || incoming().blockedUntilMs == 0)
+                && (!('blockedUntilStr' in incoming()) || incoming().blockedUntilStr == '')
+              )
+              ||
+              (
+                ('blockedUntilMs' in existing())
+                && existing().blockedUntilMs > 0
+                && existing().blockedUntilMs <= request.time.toMillis()
+                && incoming().noShowCount == 0
+                && (!('blockedUntilMs' in incoming()) || incoming().blockedUntilMs == 0)
+                && (!('blockedUntilStr' in incoming()) || incoming().blockedUntilStr == '')
+              )
+            )
+            && (
+              (
+                incoming().activeBookingId != ''
+                && getAfter(/databases/$(database)/documents/bookings/$(incoming().activeBookingId)).data.customerUid == request.auth.uid
+                && (
+                  existing().activeBookingId == ''
+                  || get(/databases/$(database)/documents/bookings/$(existing().activeBookingId)).data.status in ['completed', 'cancelled', 'no_show']
+                )
+              )
+              ||
+              (
+                existing().activeBookingId != ''
+                && incoming().activeBookingId == ''
+                && getAfter(/databases/$(database)/documents/bookings/$(existing().activeBookingId)).data.customerUid == request.auth.uid
+                && getAfter(/databases/$(database)/documents/bookings/$(existing().activeBookingId)).data.status == 'cancelled'
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Non-PII device/UID ban locks (customer can get own lock only, never list; barber manages)
+    match /device_locks/{lockId} {
+      allow get: if isBarber() || (isSignedIn() && isValidId(lockId));
+      allow list: if isBarber();
+      allow create: if isBarber() && isValidId(lockId) && isValidDeviceLock(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isBarber() && isValidId(lockId) && isValidDeviceLock(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isBarber() && isValidId(lockId);
+    }
+
+    // Barber-only blocked users registry (PII isolated: NEVER readable by customers)
+    match /blocked_users/{phoneHash} {
+      allow get, list: if isBarber();
+      allow create: if isBarber() && isValidHash(phoneHash) && isValidBlockedUser(incoming())
+        && incoming().phoneHash == phoneHash
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isBarber() && isValidHash(phoneHash) && isValidBlockedUser(incoming())
+        && incoming().phoneHash == phoneHash
+        && incoming().updatedAt == request.time;
+      allow delete: if isBarber() && isValidHash(phoneHash);
+    }
+  }
+}
